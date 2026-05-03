@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Timeline Maker Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        :root { --usa-blue: #3C3B6E; }
+        #map { height: 500px; width: 100%; border-radius: 1.5rem; border: 2px solid #e2e8f0; }
+        
+        /* Gantt Styling */
+        .gantt-row { height: 44px; background: transparent; border-bottom: 1px dashed #e2e8f0; position: relative; }
+        .gantt-row:hover { background: #f8fafc; }
+        .gantt-bar { 
+            position: absolute; 
+            height: 28px; 
+            top: 8px; 
+            border-radius: 6px; 
+            color: white; 
+            font-size: 11px; 
+            font-weight: 600; 
+            display: flex; 
+            align-items: center; 
+            padding: 0 12px; 
+            overflow: hidden; 
+            white-space: nowrap; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+        }
+        .bento-card { transition: transform 0.2s ease, border-color 0.2s ease; }
+        .bento-card:hover { transform: translateY(-2px); }
+    </style>
+</head>
+<body class="bg-slate-50 pb-20 text-slate-800">
+
+    <nav class="bg-[#3C3B6E] p-5 text-white shadow-lg mb-8">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-black uppercase tracking-tighter">Timeline <span class="text-slate-300 font-light">Maker</span></h1>
+            <div class="flex gap-4">
+                <button onclick="downloadCSVTemplate()" class="text-xs opacity-70 hover:opacity-100">Template</button>
+                <label class="cursor-pointer bg-white/10 px-4 py-2 rounded-lg text-xs font-bold hover:bg-white/20 transition">
+                    Upload CSV <input type="file" class="hidden" accept=".csv" onchange="handleCSV(event)">
+                </label>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 grid lg:grid-cols-4 gap-8">
+        
+        <div class="lg:col-span-1 space-y-6">
+            <!-- Project Identity -->
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Project Title</label>
+                <input id="projectTitleInput" type="text" oninput="updateTitle(this.value)" placeholder="Life of Pt. Nehru" class="w-full mt-1 p-2 bg-slate-50 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-semibold text-slate-700">
+            </div>
+
+            <!-- Manual Input -->
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                    New Event
+                </h3>
+                <div class="space-y-3">
+                    <input id="evTitle" type="text" placeholder="Event Name" class="w-full p-2 bg-slate-50 border rounded-lg text-sm outline-none">
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="evStart" type="date" class="p-2 bg-slate-50 border rounded-lg text-xs outline-none">
+                        <input id="evEnd" type="date" class="p-2 bg-slate-50 border rounded-lg text-xs outline-none">
+                    </div>
+                    <div class="relative">
+                        <input id="locSearch" type="text" oninput="searchOSM(this.value)" placeholder="Location..." class="w-full p-2 bg-slate-50 border rounded-lg text-sm outline-none">
+                        <div id="results" class="hidden absolute w-full z-50 bg-white border rounded shadow-xl max-h-40 overflow-y-auto text-xs"></div>
+                    </div>
+                    <button onclick="addManual()" class="w-full bg-[#3C3B6E] text-white font-bold py-2.5 rounded-lg hover:shadow-lg transition active:scale-95">Add to Timeline</button>
+                </div>
+            </div>
+
+            <!-- Global Actions -->
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Layout</label>
+                <select id="viewMode" class="w-full mt-1 p-3 bg-slate-100 rounded-xl font-bold text-slate-700 outline-none mb-6" onchange="render()">
+                    <option value="map">🗺️ Spatial Map</option>
+                    <option value="gantt">📊 Gantt Chart</option>
+                    <option value="bento">🍱 Bento Grid</option>
+                </select>
+                
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="exportImage('png')" class="bg-slate-800 text-white text-[10px] font-bold py-3 rounded-lg uppercase hover:bg-black transition">PNG</button>
+                    <button onclick="exportImage('svg')" class="bg-slate-200 text-slate-700 text-[10px] font-bold py-3 rounded-lg uppercase hover:bg-slate-300 transition">SVG</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-3">
+            <div id="capture-area" class="bg-white p-10 rounded-[2.5rem] shadow-sm border border-slate-100 min-h-[600px]">
+                <h2 id="displayTitle" class="text-4xl font-black text-slate-800 mb-10 text-center tracking-tight">Timeline Maker</h2>
+                
+                <div id="map-view" class="block"><div id="map"></div></div>
+                <div id="gantt-view" class="hidden"><div id="gantt-content" class="space-y-1"></div></div>
+                <div id="bento-view" class="hidden bento-grid"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let events = [];
+        let map, activeCoords = null;
+
+        // Aesthetic Muted Color Palette
+        const palette = [
+            '#64748b', // Slate
+            '#475569', // Gray-Blue
+            '#0891b2', // Cyan
+            '#0d9488', // Teal
+            '#059669', // Emerald
+            '#4f46e5', // Indigo
+            '#7c3aed', // Violet
+            '#9333ea', // Purple
+            '#c026d3', // Fuchsia
+            '#db2777', // Pink
+            '#e11d48'  // Rose
+        ];
+
+        function updateTitle(val) { document.getElementById('displayTitle').innerText = val || "Timeline Maker"; }
+
+        function addManual() {
+            const ev = {
+                title: document.getElementById('evTitle').value,
+                start: document.getElementById('evStart').value,
+                end: document.getElementById('evEnd').value || document.getElementById('evStart').value,
+                ...activeCoords
+            };
+            if(!ev.title || !ev.start || !activeCoords) return alert("Fill all fields!");
+            events.push(ev);
+            updateUI();
+        }
+
+        function handleCSV(e) {
+            Papa.parse(e.target.files[0], {
+                header: true, dynamicTyping: true,
+                complete: (r) => { 
+                    events = r.data.filter(x => x.title && x.start).map(ev => ({
+                        ...ev,
+                        end: ev.end || ev.start
+                    }));
+                    updateUI(); 
+                }
+            });
+        }
+
+        function updateUI() {
+            events.sort((a, b) => new Date(a.start) - new Date(b.start));
+            document.getElementById('count').innerText = events.length;
+            render();
+        }
+
+        function render() {
+            const mode = document.getElementById('viewMode').value;
+            ['map-view', 'gantt-view', 'bento-view'].forEach(v => document.getElementById(v).classList.add('hidden'));
+            document.getElementById(mode + '-view').classList.remove('hidden');
+
+            if(mode === 'map') renderMap();
+            if(mode === 'gantt') renderGantt();
+            if(mode === 'bento') renderBento();
+        }
+
+        function renderMap() {
+            if(!map) {
+                map = L.map('map', { zoomControl: false }).setView([20, 0], 2);
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png').addTo(map);
+            }
+            if(events.length === 0) return;
+            map.eachLayer(l => { if(l instanceof L.CircleMarker) map.removeLayer(l); });
+            const mks = events.map((ev, i) => L.circleMarker([ev.lat, ev.lng], {
+                radius: 8, 
+                color: palette[i % palette.length],
+                fillOpacity: 0.8,
+                weight: 2
+            }).addTo(map).bindPopup(`<b>${ev.title}</b>`));
+            map.fitBounds(new L.featureGroup(mks).getBounds().pad(0.3));
+        }
+
+        function renderGantt() {
+            const container = document.getElementById('gantt-content');
+            container.innerHTML = '';
+            if(events.length === 0) return;
+            
+            const min = new Date(events[0].start).getTime();
+            const max = new Date(events[events.length - 1].end).getTime();
+            const range = max - min || 1;
+
+            events.forEach((ev, i) => {
+                const row = document.createElement('div');
+                row.className = "gantt-row";
+                
+                const startPct = ((new Date(ev.start).getTime() - min) / range) * 100;
+                const endPct = ((new Date(ev.end).getTime() - min) / range) * 100;
+                const width = Math.max((endPct - startPct), 2);
+                
+                const bar = document.createElement('div');
+                bar.className = "gantt-bar";
+                bar.style.left = startPct + "%";
+                bar.style.width = width + "%";
+                bar.style.backgroundColor = palette[i % palette.length];
+                bar.innerText = ev.title;
+                
+                row.appendChild(bar);
+                container.appendChild(row);
+            });
+        }
+
+        function renderBento() {
+            const container = document.getElementById('bento-view');
+            container.innerHTML = '';
+            events.forEach((ev, i) => {
+                const card = document.createElement('div');
+                card.className = "bento-card p-5 bg-slate-50 border border-slate-200 rounded-2xl";
+                card.style.borderLeft = `4px solid ${palette[i % palette.length]}`;
+                card.innerHTML = `<p class="text-[9px] font-black text-slate-400 uppercase mb-1">${ev.start}</p><h4 class="font-bold text-slate-800 text-sm leading-snug">${ev.title}</h4>`;
+                container.appendChild(card);
+            });
+        }
+
+        async function exportImage(format) {
+            const area = document.getElementById('capture-area');
+            const canvas = await html2canvas(area, { useCORS: true, scale: 2 });
+            const link = document.createElement('a');
+            link.download = `timeline-export.${format}`;
+            link.href = canvas.toDataURL(`image/png`);
+            link.click();
+        }
+
+        async function searchOSM(v) {
+            const res = document.getElementById('results');
+            if(v.length < 3) return res.classList.add('hidden');
+            const q = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${v}&limit=5`);
+            const data = await q.json();
+            res.innerHTML = ''; res.classList.remove('hidden');
+            data.forEach(p => {
+                const d = document.createElement('div');
+                d.className = "p-2 hover:bg-slate-50 cursor-pointer border-b border-slate-100";
+                d.innerText = p.display_name;
+                d.onclick = () => { 
+                    document.getElementById('locSearch').value = p.display_name;
+                    activeCoords = { lat: p.lat, lng: p.lon };
+                    res.classList.add('hidden');
+                };
+                res.appendChild(d);
+            });
+        }
+
+        function downloadCSVTemplate() {
+            const csv = "title,start,end,lat,lng\nRenaissance,1400-01-01,1600-12-31,43.76,11.25\nFrench Revolution,1789-07-14,,48.85,2.35";
+            const blob = new Blob([csv], {type: 'text/csv'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = "timeline_template.csv";
+            a.click();
+        }
+    </script>
+</body>
+</html>
